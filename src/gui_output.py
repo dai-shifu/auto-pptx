@@ -81,9 +81,11 @@ def show_generation_result(parent: tk.Tk, result: GenerationResult) -> None:
 
         def check_launcher() -> None:
             return_code = process.poll()
+            if not dialog.winfo_exists():
+                return
             if return_code is None:
                 parent.after(200, check_launcher)
-            elif return_code and dialog.winfo_exists():
+            elif return_code:
                 report_error("系统无法打开此路径，请检查默认应用或系统文件管理器。")
 
         parent.after(200, check_launcher)

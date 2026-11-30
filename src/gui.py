@@ -188,6 +188,7 @@ class App:
         self._headers: list[str] = []
         self._rows: list[list[str]] = []
         self._checked: set[int] = set()
+        self._preview_items: list[str] = []
         self._placeholders: list[str] = []
         self._auto_mapping: dict[str, str] = {}  # excel_col → placeholder
         self._explicit_mapping: dict[str, str | None] = {}
@@ -199,7 +200,7 @@ class App:
         # 标题行：可通过 Spinbox 或 auto-detect 设置
         self._header_row: int = 1
         self._hrow_from_config: bool = False
-        self.search_var.trace_add("write", self._on_search_change)
+        self.search_var.trace_add("write", self._apply_row_filter)
 
         # 启动时加载 config.toml
         self._auto_load_config()
@@ -389,6 +390,9 @@ class App:
 
     def _rebuild_treeview(self, *, reset_search: bool = False):
         """按当前数据、预览列和勾选重建 Treeview。"""
+        self._hide_tooltip()
+        self.tree.delete(*self._preview_items)
+        self._preview_items.clear()
         display_cols = _preview_columns(self._headers, self.tcol_var.get())
 
         tree_cols = ["#"] + [h for _, h in display_cols]
@@ -400,32 +404,39 @@ class App:
             self.tree.column(h, width=120, minwidth=0, stretch=False)
         self._tree_width_key = None
 
+        for excel_row, row in enumerate(self._rows, start=self._header_row + 1):
+            values = [self._checkbox_text(excel_row)] + [row[idx] for idx, _ in display_cols]
+            item = self.tree.insert("", "end", iid=str(excel_row), values=values)
+            self._preview_items.append(item)
+        self.tree.yview_moveto(0)
+
         if reset_search and self.search_var.get():
             self.search_var.set("")
         else:
-            self._refresh_preview_rows()
+            self._apply_row_filter()
 
-    def _on_search_change(self, *_args):
-        self._refresh_preview_rows()
-
-    def _refresh_preview_rows(self):
-        self._hide_tooltip()
-        self.tree.delete(*self.tree.get_children())
-        display_cols = _preview_columns(self._headers, self.tcol_var.get())
+    def _apply_row_filter(self, *_args):
         search_text = self.search_var.get()
         query = search_text.strip().casefold()
-        for row_idx, row in enumerate(self._rows):
-            if query and not any(query in value.casefold() for value in row):
-                continue
-            excel_row = row_idx + self._header_row + 1
-            values = [self._checkbox_text(excel_row)] + [row[idx] for idx, _ in display_cols]
-            self.tree.insert("", "end", iid=str(excel_row), values=values)
-        self.tree.yview_moveto(0)
+        if query:
+            visible_items = tuple(
+                item for item, row in zip(self._preview_items, self._rows)
+                if any(query in value.casefold() for value in row)
+            )
+        else:
+            visible_items = tuple(self._preview_items)
+        if visible_items != self.tree.get_children():
+            self._hide_tooltip()
+            self.tree.set_children("", *visible_items)
+            focused_item = self.tree.focus()
+            if focused_item and focused_item not in visible_items:
+                self.tree.focus("")
+            self.tree.yview_moveto(0)
         self._resize_tree_columns()
         self.clear_search_btn.configure(state="normal" if search_text else "disabled")
         self.select_rows_btn.configure(
             text="勾选筛选结果" if query else "全选",
-            state="normal" if self.tree.get_children() else "disabled",
+            state="normal" if visible_items else "disabled",
         )
         self._update_selection_status()
 
@@ -463,9 +474,9 @@ class App:
         self._update_selection_status()
 
     def _deselect_all(self):
+        for row in self._checked:
+            self.tree.set(str(row), "#", "☐")
         self._checked.clear()
-        for item in self.tree.get_children():
-            self.tree.set(item, "#", "☐")
         self._update_selection_status()
 
     def _update_selection_status(self):

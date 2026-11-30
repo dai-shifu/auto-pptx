@@ -161,6 +161,7 @@ def test_unreadable_excel_clears_stale_data_and_cannot_generate(app, monkeypatch
     assert app.excel_var.get() == str(broken)
     assert "失败" in app.status_var.get()
     assert not app.tree.get_children()
+    assert not any(app.tree.exists(item) for item in ("3", "4", "5"))
     assert app.search_var.get() == ""
     assert not app.sheet_var.get() and not app.sheet_combo["values"]
     assert not app.tcol_var.get() and not app.tcol_combo["values"]
@@ -201,7 +202,21 @@ def test_search_matches_full_rows_and_bulk_selection_preserves_hidden_checks(app
 
     app.search_var.set("业绩")
     app._deselect_all()
+    app.clear_search_btn.invoke()
     assert _visible_checks(app) == app._current_settings().selected_rows == ()
+
+
+def test_search_keeps_focus_for_visible_rows_and_clears_hidden_focus(app):
+    app.search_var.set("cover")
+    app.tree.focus("3")
+    app.search_var.set("  COVER  ")
+
+    assert app.tree.get_children() == ("3",)
+    assert app.tree.focus() == "3"
+
+    app.search_var.set("120万")
+    assert app.tree.get_children() == ("4",)
+    assert app.tree.focus() == ""
 
 
 @pytest.mark.parametrize("template_column", ["", "不在标题行中的列"], ids=["missing", "invalid"])

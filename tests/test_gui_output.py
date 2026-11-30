@@ -108,6 +108,24 @@ def test_unsuccessful_launcher_exit_is_reported_after_the_click(root, tmp_path, 
     assert warning.call_args.kwargs["parent"] == dialog
 
 
+def test_closing_result_stops_polling_an_unfinished_launcher(root, tmp_path, monkeypatch):
+    output = tmp_path / "报告.pptx"
+    output.touch()
+    launcher = Mock()
+    launcher.poll.return_value = None
+    monkeypatch.setattr(gui_output, "_launch_path", Mock(return_value=launcher))
+
+    _, buttons = _show_result(root, output)
+    timer = Mock()
+    monkeypatch.setattr(root, "after", timer)
+    buttons["打开 PPT"].invoke()
+    buttons["关闭"].invoke()
+
+    _, check_launcher = timer.call_args.args
+    check_launcher()
+    timer.assert_called_once()
+
+
 def test_windows_uses_default_association(tmp_path, monkeypatch):
     path = tmp_path / "报告 01.pptx"
     startfile = Mock()
