@@ -124,7 +124,8 @@ def test_300_rows_and_many_mappings_remain_within_window(layout_app, geometry):
     for widget in (
         app.tree, app.tree_scroll, app.mapping_pane.canvas,
         app.mapping_pane.scrollbar, app.generate_btn, app.sheet_combo,
-        app.hrow_spin, app.tcol_combo,
+        app.hrow_spin, app.tcol_combo, app.search_entry,
+        app.clear_search_btn, app.select_rows_btn,
     ):
         _assert_visible_inside_root(widget, app.root)
     assert app.preview_frame.winfo_height() >= 180
@@ -232,7 +233,7 @@ def test_mapping_reflow_and_layout_keep_state_and_generation_arguments(layout_ap
     monkeypatch.setattr(gui, "load_template", lambda _path: object())
     monkeypatch.setattr(gui, "save_config", lambda *_args: None)
     monkeypatch.setattr(gui, "CONFIG_PATH", tmp_path / "config.toml")
-    monkeypatch.setattr(gui.messagebox, "showinfo", lambda *_args: None)
+    monkeypatch.setattr(gui, "show_generation_result", lambda *_args: None)
     monkeypatch.setattr(
         gui.messagebox, "showerror", lambda _title, message: pytest.fail(message),
     )
