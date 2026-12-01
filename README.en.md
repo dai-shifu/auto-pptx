@@ -6,7 +6,7 @@ A desktop tool that generates a single PowerPoint presentation from selected Exc
 
 - Replace placeholders in text boxes and tables.
 - Use multiple slide templates for each data row.
-- Select the rows to include and save column mappings.
+- Search and select the rows to include, and save column mappings.
 
 ![Excel data + PPT templates → one generated presentation; the daily report example uses 5 data rows and 3 template slides to produce 5 slides](docs/images/generation-overview.en.svg)
 
@@ -20,13 +20,13 @@ When using your own `.pptx` template and matching `.xlsx` file:
 
 1. Start the application and click “浏览” (Browse) next to each file field to select the template and workbook.
 2. Confirm the worksheet, header row, template column, and **Excel column → PowerPoint placeholder** mappings.
-3. Click “全选” (Select all) or select individual rows, then click “生成 PPT” (Generate PowerPoint).
+3. Select all rows, select individual rows, or enter a search and click “勾选筛选结果” (Select matching rows). Then click “生成 PPT” (Generate PowerPoint).
 
-![Actual Windows interface with the daily report example loaded; no data rows selected](docs/images/app-interface.png)
+![Application with the daily report example loaded and no data rows selected](docs/images/app-interface.png)
 
-The screenshot shows the Chinese Windows interface. See the [interface guide (Chinese)](docs/使用培训.md#界面说明).
+See the [Chinese interface guide](docs/使用培训.md#界面说明) for details.
 
-The output is saved **in the same folder as the Excel file**, named `output_YYYYMMDD_HHMMSS.pptx`. The “完成” (Complete) dialog and bottom status bar show the save path.
+The output is saved **in the same folder as the Excel file**, named `output_YYYYMMDD_HHMMSS.pptx`. In the result dialog, click “打开 PPT” (Open PPT) or “打开所在文件夹” (Open containing folder).
 
 ## Documentation and contributing
 

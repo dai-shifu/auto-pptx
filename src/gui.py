@@ -18,9 +18,12 @@ from .gui_layout import (
     MappingPane,
     Workspace,
     configure_preview_row_height,
+    preferred_preview_widths,
     preview_column_widths,
 )
+from .gui_output import show_generation_result
 from .gui_tooltip import TreeviewTooltip
+from .gui_window import size_main_window
 from .generator import generate
 from .pptx_engine import load_template
 
@@ -123,8 +126,22 @@ class App:
 
         btn_row = ttk.Frame(tree_frm)
         btn_row.grid(row=1, column=0, sticky="ew", pady=(0, 5))
-        ttk.Button(btn_row, text="全选", command=self._select_all).pack(side="left", padx=(0, 5))
-        ttk.Button(btn_row, text="取消全选", command=self._deselect_all).pack(side="left")
+        btn_row.columnconfigure(1, weight=1)
+        ttk.Label(btn_row, text="搜索行").grid(row=0, column=0, sticky="w")
+        self.search_var = tk.StringVar()
+        self.search_entry = ttk.Entry(btn_row, textvariable=self.search_var, width=18)
+        self.search_entry.grid(row=0, column=1, sticky="ew", padx=5)
+        self.clear_search_btn = ttk.Button(
+            btn_row, text="清除搜索", command=lambda: self.search_var.set(""), state="disabled",
+        )
+        self.clear_search_btn.grid(row=0, column=2, padx=(0, 10))
+        self.select_rows_btn = ttk.Button(
+            btn_row, text="全选", command=self._select_all, width=14, state="disabled",
+        )
+        self.select_rows_btn.grid(row=0, column=3, padx=(0, 5))
+        ttk.Button(btn_row, text="取消全选", command=self._deselect_all).grid(row=0, column=4)
+        self.selection_var = tk.StringVar(value="显示 0/0 行 · 已勾选 0 行")
+        ttk.Label(btn_row, textvariable=self.selection_var).grid(row=0, column=5, padx=(10, 0))
 
         columns = ("#",)
         table = ttk.Frame(tree_frm)
@@ -173,6 +190,8 @@ class App:
         self._headers: list[str] = []
         self._rows: list[list[str]] = []
         self._checked: set[int] = set()
+        self._preview_items: list[str] = []
+        self._preview_width_preferences: list[int] = []
         self._placeholders: list[str] = []
         self._auto_mapping: dict[str, str] = {}  # excel_col → placeholder
         self._explicit_mapping: dict[str, str | None] = {}
@@ -184,6 +203,7 @@ class App:
         # 标题行：可通过 Spinbox 或 auto-detect 设置
         self._header_row: int = 1
         self._hrow_from_config: bool = False
+        self.search_var.trace_add("write", self._apply_row_filter)
 
         # 启动时加载 config.toml
         self._auto_load_config()
@@ -252,7 +272,7 @@ class App:
         self._set_template_columns([])
         self._auto_mapping = {}
         self._placeholders = []
-        self._rebuild_treeview()
+        self._rebuild_treeview(reset_search=True)
         self._rebuild_mapping()
 
     def _refresh_all(self):
@@ -269,17 +289,19 @@ class App:
                 header = self._detect_header_row
             headers, rows = read_sheet_rows(excel_path, sheet_name, header_row=header)
             loaded_sheet = (excel_path, sheet_name, self._header_row)
-            if loaded_sheet != self._loaded_sheet or headers != self._headers or rows != self._rows:
+            data_changed = (
+                loaded_sheet != self._loaded_sheet
+                or headers != self._headers
+                or rows != self._rows
+            )
+            if data_changed:
                 self._checked.clear()
             self._loaded_sheet = loaded_sheet
             self._headers, self._rows = headers, rows
             self._set_template_columns(self._headers)
-            if rows:
-                self._update_selection_status()
-            else:
-                self.status_var.set("当前工作表无数据")
+            self.status_var.set("就绪" if rows else "当前工作表无数据")
             self._auto_detect()
-            self._rebuild_treeview()
+            self._rebuild_treeview(reset_search=data_changed)
             self._rebuild_mapping()
         except Exception as e:
             self._clear_sheet_preview()
@@ -364,17 +386,16 @@ class App:
         visible_row = self.tree.identify_row(self.tree.winfo_height() // 2)
         bounds = self.tree.bbox(visible_row, "#1") if visible_row else ()
         inset = bounds[0] if bounds else 2
-        widths = preview_column_widths(width - 2 * inset, len(columns))
+        widths = preview_column_widths(width - 2 * inset, self._preview_width_preferences)
         for column, column_width in zip(columns, widths):
             self.tree.column(column, width=column_width, minwidth=0, stretch=False)
         self.tree.xview_moveto(0)
 
-    def _rebuild_treeview(self):
+    def _rebuild_treeview(self, *, reset_search: bool = False):
         """按当前数据、预览列和勾选重建 Treeview。"""
         self._hide_tooltip()
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-
+        self.tree.delete(*self._preview_items)
+        self._preview_items.clear()
         display_cols = _preview_columns(self._headers, self.tcol_var.get())
 
         tree_cols = ["#"] + [h for _, h in display_cols]
@@ -384,13 +405,44 @@ class App:
         for _, h in display_cols:
             self.tree.heading(h, text=h)
             self.tree.column(h, width=120, minwidth=0, stretch=False)
+        self._preview_width_preferences = preferred_preview_widths(self.tree, display_cols, self._rows)
         self._tree_width_key = None
 
-        for row_idx, row in enumerate(self._rows):
-            excel_row = row_idx + self._header_row + 1
+        for excel_row, row in enumerate(self._rows, start=self._header_row + 1):
             values = [self._checkbox_text(excel_row)] + [row[idx] for idx, _ in display_cols]
-            self.tree.insert("", "end", iid=str(excel_row), values=values)
+            item = self.tree.insert("", "end", iid=str(excel_row), values=values)
+            self._preview_items.append(item)
+        self.tree.yview_moveto(0)
+
+        if reset_search and self.search_var.get():
+            self.search_var.set("")
+        else:
+            self._apply_row_filter()
+
+    def _apply_row_filter(self, *_args):
+        search_text = self.search_var.get()
+        query = search_text.strip().casefold()
+        if query:
+            visible_items = tuple(
+                item for item, row in zip(self._preview_items, self._rows)
+                if any(query in value.casefold() for value in row)
+            )
+        else:
+            visible_items = tuple(self._preview_items)
+        if visible_items != self.tree.get_children():
+            self._hide_tooltip()
+            self.tree.set_children("", *visible_items)
+            focused_item = self.tree.focus()
+            if focused_item and focused_item not in visible_items:
+                self.tree.focus("")
+            self.tree.yview_moveto(0)
         self._resize_tree_columns()
+        self.clear_search_btn.configure(state="normal" if search_text else "disabled")
+        self.select_rows_btn.configure(
+            text="勾选筛选结果" if query else "全选",
+            state="normal" if visible_items else "disabled",
+        )
+        self._update_selection_status()
 
     def _checkbox_text(self, row_idx: int) -> str:
         return "☑" if row_idx in self._checked else "☐"
@@ -426,14 +478,20 @@ class App:
         self._update_selection_status()
 
     def _deselect_all(self):
+        for row in self._checked:
+            self.tree.set(str(row), "#", "☐")
         self._checked.clear()
-        for item in self.tree.get_children():
-            self.tree.set(item, "#", "☐")
         self._update_selection_status()
 
     def _update_selection_status(self):
-        count = len(self._checked)
-        self.status_var.set(f"已选择 {count} 行")
+        visible_rows = self.tree.get_children()
+        selected_count = len(self._checked)
+        status = f"显示 {len(visible_rows)}/{len(self._rows)} 行 · 已勾选 {selected_count} 行"
+        if selected_count and len(visible_rows) < len(self._rows):
+            hidden_count = selected_count - sum(int(row) in self._checked for row in visible_rows)
+            if hidden_count:
+                status += f"（{hidden_count} 行未显示）"
+        self.selection_var.set(status)
 
     # ── 映射区 ──
 
@@ -511,7 +569,8 @@ class App:
 
         try:
             settings = self._current_settings()
-            if settings.template_column not in self._headers:
+            template_column = settings.template_column
+            if not template_column or template_column not in self._headers:
                 messagebox.showerror(
                     "错误", "未确定模板列。请在「模板列」下拉框中选择用于匹配 PPT 模板的 Excel 列。",
                 )
@@ -524,28 +583,29 @@ class App:
                 settings.sheet_name,
                 list(settings.selected_rows),
                 output,
-                template_column=settings.template_column,
+                template_column=template_column,
                 mapping=settings.mapping,
                 header_row=settings.header_row,
             )
 
-            # 保存 config.toml
-            config = Config(
-                template_column=settings.template_column or "",
-                header_row=settings.header_row,
-                mapping=settings.mapping,
-            )
-            CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            save_config(config, CONFIG_PATH)
-
-            summary = f"已生成 {result.generated_pages} 页\n{result.output_path}"
-            if result.warnings:
-                summary += "\n\n警告：\n" + "\n".join(f"- {warning}" for warning in result.warnings)
-            self.status_var.set(f"生成完成: {result.generated_pages} 页 → {result.output_path}")
-            messagebox.showinfo("完成", summary)
         except Exception as e:
             self.status_var.set(f"错误: {e}")
             messagebox.showerror("错误", str(e))
+            return
+
+        config = Config(
+            template_column=template_column,
+            header_row=settings.header_row,
+            mapping=settings.mapping,
+        )
+        try:
+            CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            save_config(config, CONFIG_PATH)
+        except OSError as error:
+            result.warnings.append(f"无法保存列映射配置：{error}")
+
+        self.status_var.set(f"生成完成: {result.generated_pages} 页 → {result.output_path}")
+        show_generation_result(self.root, result)
 
     def _auto_load_config(self):
         """启动时加载 config.toml，文件不存在则创建空配置。"""
@@ -572,12 +632,10 @@ def main() -> None:
         # Set system DPI awareness in the GUI process before Tk creates a window.
         windll.user32.SetProcessDPIAware()
     root = tk.Tk()
-    # Leave room for the window frame and taskbar on smaller displays.
-    width = max(1000, min(1600, root.winfo_screenwidth() - 64))
-    height = max(600, min(950, root.winfo_screenheight() - 96))
-    root.geometry(f"{width}x{height}")
-    root.minsize(1000, 600)
+    root.withdraw()
     App(root)
+    size_main_window(root)
+    root.deiconify()
     root.mainloop()
 
 

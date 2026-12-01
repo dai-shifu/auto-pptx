@@ -42,7 +42,7 @@ def _app_for_detection(excel_path="", sheet="") -> gui.App:
     app._template_metadata_for = lambda _path: gui.TemplateMetadata(
         ("cover", "summary"), ("标题",)
     )
-    app._rebuild_treeview = lambda: None
+    app._rebuild_treeview = lambda **_kwargs: None
     app._rebuild_mapping = lambda: None
     return app
 

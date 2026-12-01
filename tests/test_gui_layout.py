@@ -72,17 +72,20 @@ def test_preview_row_height_respects_scaled_font_and_theme(layout_app, scaling, 
     assert int(style.lookup("Treeview", "rowheight")) == theme_height
 
 
-@pytest.mark.parametrize("count", [0, 1, 3, 5, 6])
+@pytest.mark.parametrize("preferred", [[], [300], [50, 100, 300], [90, 350, 50, 900, 45, 110]])
 @pytest.mark.parametrize("width", [0, 39, 40, 41, 523, 980, 1370, 3000])
-def test_preview_widths_respect_viewport_and_cap(width, count):
-    widths = preview_column_widths(width, count)
+def test_preview_widths_respect_viewport_and_content(width, preferred):
+    widths = preview_column_widths(width, preferred)
+    targets = [max(80, need) for need in preferred]
 
-    assert len(widths) == count
-    assert all(0 <= value <= 200 for value in widths)
-    assert sum(widths) <= max(0, width - 40)
-    if widths:
-        assert max(widths) - min(widths) <= 1
-        assert sum(widths) == min(max(0, width - 40), 200 * count)
+    assert len(widths) == len(preferred)
+    assert all(0 <= value <= target for value, target in zip(widths, targets))
+    assert sum(widths) == min(max(0, width - 40), sum(targets))
+
+
+def test_extra_width_goes_to_columns_that_need_it():
+    assert preview_column_widths(640, [50, 100, 400, 600]) == [80, 100, 210, 210]
+    assert preview_column_widths(1500, [50, 100, 400, 600]) == [80, 100, 400, 600]
 
 
 @pytest.mark.parametrize(
@@ -124,7 +127,8 @@ def test_300_rows_and_many_mappings_remain_within_window(layout_app, geometry):
     for widget in (
         app.tree, app.tree_scroll, app.mapping_pane.canvas,
         app.mapping_pane.scrollbar, app.generate_btn, app.sheet_combo,
-        app.hrow_spin, app.tcol_combo,
+        app.hrow_spin, app.tcol_combo, app.search_entry,
+        app.clear_search_btn, app.select_rows_btn,
     ):
         _assert_visible_inside_root(widget, app.root)
     assert app.preview_frame.winfo_height() >= 180
@@ -133,7 +137,7 @@ def test_300_rows_and_many_mappings_remain_within_window(layout_app, geometry):
     assert tuple(app.tree["columns"]) == ("#", *app._headers[:5], "模板")
     assert app.tree.column("#", "width") == 40
     widths = [app.tree.column(column, "width") for column in app.tree["columns"][1:]]
-    assert all(80 <= width <= 200 for width in widths)
+    assert all(width >= 80 for width in widths)
     assert 40 + sum(widths) <= app.tree.winfo_width() - 2
     assert not app.tree.cget("xscrollcommand")
     assert app.mapping_pane.canvas.yview()[1] < 1
@@ -164,6 +168,46 @@ def _drag_divider(app, target):
     _settle(app.root)
     workspace.event_generate("<ButtonRelease-1>", x=x, y=target)
     _settle(app.root)
+
+
+def test_preview_uses_content_widths_without_remeasuring_on_resize_or_search(layout_app, monkeypatch):
+    app = layout_app
+    app._headers = ["模板", "日期", "项目编号", "项目名称", "负责人"]
+    name = "项目名称 - " + "Project description " * 6
+    app._rows = [["项目进展", "2026-11-16", "DEMO-001", name, "成员 A"],
+                 ["封面", "2026-11-16", "DEMO-002", "短名称", "成员 B"]]
+    app._checked = {4}
+    app._rebuild_treeview()
+    _settle(app.root)
+
+    def widths():
+        return tuple(app.tree.column(column, "width") for column in app.tree["columns"])
+
+    wide = widths()
+    assert wide[0] == 40
+    assert wide[3] < 200 < wide[4]
+    values = app.tree.item("4", "values")
+    assert values[4] == name
+    with monkeypatch.context() as patch:
+        patch.setattr(gui, "preferred_preview_widths", lambda *_: pytest.fail("Unexpected measurement"))
+        app.search_var.set("DEMO-002")
+        _settle(app.root)
+        assert app.tree.get_children() == ("5",)
+        assert widths() == wide
+        assert app._checked == {4}
+        app.root.geometry("1000x600")
+        _settle(app.root)
+        assert widths()[4] < wide[4]
+        assert sum(widths()) < app.tree.winfo_width()
+        assert app.tree.xview() == (0.0, 1.0)
+        app.search_var.set("")
+        _settle(app.root)
+        assert app.tree.item("4", "values") == values
+
+    app._rows = [["封面", "2026-11-16", "DEMO-003", "短名称", "成员 C"]]
+    app._rebuild_treeview()
+    _settle(app.root)
+    assert widths()[4] < 200
 
 
 def test_divider_limits_and_resizes_preserve_adjusted_proportion(layout_app):
@@ -232,7 +276,7 @@ def test_mapping_reflow_and_layout_keep_state_and_generation_arguments(layout_ap
     monkeypatch.setattr(gui, "load_template", lambda _path: object())
     monkeypatch.setattr(gui, "save_config", lambda *_args: None)
     monkeypatch.setattr(gui, "CONFIG_PATH", tmp_path / "config.toml")
-    monkeypatch.setattr(gui.messagebox, "showinfo", lambda *_args: None)
+    monkeypatch.setattr(gui, "show_generation_result", lambda *_args: None)
     monkeypatch.setattr(
         gui.messagebox, "showerror", lambda _title, message: pytest.fail(message),
     )
