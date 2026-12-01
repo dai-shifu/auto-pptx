@@ -36,10 +36,10 @@ Define the primary single-Excel workflow from sheet and row selection through sl
 - **WHEN** 用户勾选第 2 和第 5 行，取消勾选其他行
 - **THEN** 生成时仅使用第 2 和第 5 行的数据
 
-#### Scenario: 全选/取消全选
+#### Scenario: 批量勾选与取消全选
 
-- **WHEN** 用户点击 "全选" 或 "取消全选" 按钮
-- **THEN** 所有数据行被统一勾选或取消勾选
+- **WHEN** 用户批量勾选、搜索或取消全选
+- **THEN** 系统遵循 `visual-row-selection` 的搜索、批量选择与隐藏行保留规则
 
 #### Scenario: 空数据
 
@@ -89,3 +89,42 @@ Define the primary single-Excel workflow from sheet and row selection through sl
 
 - **WHEN** 模板 PPT 有 5 个 Slide，生成了 3 个新 Slide
 - **THEN** 最终输出包含 3 个 Slide，原始 5 个模板页全部删除
+
+### Requirement: 生成不依赖项目编号联查
+
+系统 SHALL 仅从选定 Excel 文件及工作表的勾选行取值。系统 SHALL NOT 要求项目编号列、按项目编号查找其他行或文件，或按项目编号去重。存在项目编号列时，系统 SHALL 将其视为普通 Excel 列，可用于占位符映射。
+
+#### Scenario: 工作表没有项目编号列
+
+- **WHEN** 用户勾选的工作表没有项目编号列，但模板列和所需映射有效
+- **THEN** 系统按所选行生成，无需提供其他工作簿或项目编号
+
+#### Scenario: 勾选行使用相同项目编号
+
+- **WHEN** 两个勾选行使用相同的项目编号，都匹配到模板，且项目编号列已映射到占位符
+- **THEN** 系统使用各行自己的数据生成，不合并或跳过任何一行，且两行的项目编号均可填入各自的输出页
+
+### Requirement: 通过浏览选择输入文件
+
+GUI SHALL 通过「浏览」选择模板 PPT 和 Excel 文件。路径框 SHALL 只读，不接受直接输入或粘贴来换文件。取消选择 SHALL 保持当前状态。
+
+#### Scenario: 切换或取消选择文件
+
+- **WHEN** 用户通过「浏览」选中文件
+- **THEN** GUI 显示所选路径并刷新对应输入
+- **AND** 再次打开浏览对话框但取消时，路径、预览与勾选保持不变
+
+### Requirement: GUI 生成前要求有效模板列
+
+GUI SHALL 按当前工作表有效的模板列生成，SHALL NOT 在模板列未选中或不属于当前工作表标题时调用生成入口重新识别。此要求不改变直接调用生成模块时的行为。
+
+#### Scenario: 未选模板列但其他设置有效
+
+- **WHEN** 文件、工作表和勾选行都有效，但「模板列」未选中，用户点击「生成 PPT」
+- **THEN** GUI 提示用户在「模板列」下拉框中选择用于匹配 PPT 模板的 Excel 列
+- **AND** 不调用生成入口，不输出文件，不保存配置
+
+#### Scenario: 自动识别已选中有效模板列
+
+- **WHEN** GUI 已自动选中当前标题中的有效模板列，且生成所需的其他设置有效
+- **THEN** 用户可以直接生成，不需要再次选择同一列
