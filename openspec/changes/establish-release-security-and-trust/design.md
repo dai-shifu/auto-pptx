@@ -1,0 +1,3 @@
+## Decisions
+
+Use ClamAV on the draft runner with fresh signatures and fail closed for scan errors or detections. The scan does not prove absence of malware. Generate CycloneDX from the locked Python build dependencies, not a claimed complete native-binary inventory. GitHub's hosted-build attestations bind the binary and SBOM to the source workflow and tag; verify before uploading. A scan report records the exact hash and scanner. Release notes and existing assets are preserved on retries. Use a unique exact tag match across all visible releases; fail on ambiguity. Review browser/Defender false positives through official channels; do not change extensions or disable protection.

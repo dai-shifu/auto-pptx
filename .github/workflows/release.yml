@@ -27,6 +27,10 @@ jobs:
       UV_PYTHON_DOWNLOADS: never
       RELEASE_TAG: ${{ github.ref_name }}
       PYTHONIOENCODING: utf-8
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       artifact: ${{ steps.names.outputs.artifact }}
     steps:
@@ -74,6 +78,19 @@ jobs:
       - name: Check standalone executable and first-run config
         run: |
           .venv/Scripts/python.exe -m scripts.check_windows dist/windows-release --runner-temp "$RUNNER_TEMP"
+      - name: Export locked dependency SBOM
+        if: github.event_name == 'push'
+        run: uv export --locked --no-dev --group build --format cyclonedx1.5 --output-file dist/windows-release/sbom.cdx.json
+      - name: Attest exact release executable
+        if: github.event_name == 'push'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/windows-release/*.exe
+      - name: Attest dependency SBOM
+        if: github.event_name == 'push'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/windows-release/sbom.cdx.json
       - name: Artifact name
         id: names
         run: echo "artifact=windows-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -88,7 +105,7 @@ jobs:
     if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: write
     steps:
@@ -102,6 +119,21 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist/windows-release
+      - name: Install and update malware scanner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam
+          sudo freshclam
+      - name: Scan exact formal executable
+        run: python -m scripts.release_security --directory dist/windows-release
+      - name: Verify provenance before uploading
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in dist/windows-release/*.exe dist/windows-release/sbom.cdx.json; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
+          done
       - name: Create or resume draft
         env:
           GH_TOKEN: ${{ github.token }}

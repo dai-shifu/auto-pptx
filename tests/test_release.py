@@ -7,7 +7,7 @@ import urllib.request
 import pytest
 
 from scripts import release
-from scripts.publish_release import AssetRedirect, publish
+from scripts.publish_release import AssetRedirect, GitHub, publish
 
 
 COMMIT = "a" * 40
@@ -27,6 +27,17 @@ def package(tmp_path, monkeypatch):
     monkeypatch.setattr(release.subprocess, "check_output", lambda *a, **kw: COMMIT + "\n")
     archive = release.package_windows(executable, tmp_path / "release", root=root)
     return archive
+
+@pytest.fixture
+def secured_package(package):
+    bom = package.parent / "sbom.cdx.json"
+    bom.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [{"name": "test"}]}))
+    (package.parent / "release-security.json").write_text(json.dumps({
+        "schemaVersion": 1, "commit": COMMIT, "filename": package.name,
+        "sha256": release.sha256(package), "sbomSha256": release.sha256(bom),
+        "scanner": "ClamAV", "scannerVersion": "test", "result": "no detections",
+    }))
+    return package
 
 
 @pytest.mark.parametrize("tag", ["v9.9.9", "0.1.0", "v0.1.0-rc1", "v00.1.0"])
@@ -83,22 +94,25 @@ class FakeGitHub:
         self.uploaded.append(path.name)
 
 
-def test_new_release_is_a_draft(package):
+def test_new_release_is_a_draft(secured_package):
+    package = secured_package
     client = FakeGitHub(draft=None)
     tag = f"v{release.project_version()}"
     publish(client, tag, COMMIT, package.parent)
     assert client.created == [(tag, COMMIT)]
-    assert set(client.uploaded) == {package.name, "SHA256SUMS.txt"}
+    assert set(client.uploaded) == {package.name, "SHA256SUMS.txt", "sbom.cdx.json", "release-security.json"}
 
 
-def test_retry_uploads_only_missing_assets(package):
+def test_retry_uploads_only_missing_assets(secured_package):
+    package = secured_package
     client = FakeGitHub(existing={package.name: package.read_bytes()})
     publish(client, f"v{release.project_version()}", COMMIT, package.parent)
     assert not client.created
-    assert client.uploaded == ["SHA256SUMS.txt"]
+    assert client.uploaded == ["SHA256SUMS.txt", "sbom.cdx.json", "release-security.json"]
 
 
-def test_conflicting_checksum_fails_before_any_upload(package):
+def test_conflicting_checksum_fails_before_any_upload(secured_package):
+    package = secured_package
     client = FakeGitHub(existing={"SHA256SUMS.txt": b"conflicting"})
     with pytest.raises(ValueError, match="Conflicting"):
         publish(client, f"v{release.project_version()}", COMMIT, package.parent)
@@ -141,3 +155,33 @@ def test_api_token_is_not_forwarded_to_asset_host():
         request, None, 302, "Found", {}, "https://release-assets.githubusercontent.com/example"
     )
     assert not redirected.has_header("Authorization")
+
+def test_missing_security_evidence_blocks_draft(package):
+    client = FakeGitHub(draft=None)
+    with pytest.raises(FileNotFoundError):
+        publish(client, f"v{release.project_version()}", COMMIT, package.parent)
+    assert not client.created and not client.uploaded
+
+
+def test_changed_sbom_blocks_draft(secured_package):
+    path = secured_package.parent / "sbom.cdx.json"
+    path.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [{"name": "changed"}]}))
+    client = FakeGitHub(draft=None)
+    with pytest.raises(ValueError, match="security evidence"):
+        publish(client, f"v{release.project_version()}", COMMIT, secured_package.parent)
+    assert not client.created and not client.uploaded
+
+
+def test_find_draft_on_second_page(monkeypatch):
+    client = GitHub("example/project", "synthetic")
+    pages = [[{"tag_name": "other"}] * 100, [{"tag_name": "v1.1.0", "draft": True}]]
+    monkeypatch.setattr(client, "request", lambda *a: json.dumps(pages.pop(0)).encode())
+    assert client.find_release("v1.1.0")["draft"]
+
+
+def test_duplicate_drafts_fail_closed(monkeypatch):
+    client = GitHub("example/project", "synthetic")
+    monkeypatch.setattr(client, "request", lambda *a: json.dumps(
+        [{"tag_name": "v1.1.0", "draft": True}] * 2).encode())
+    with pytest.raises(ValueError, match="Multiple releases"):
+        client.find_release("v1.1.0")
