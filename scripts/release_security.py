@@ -2,6 +2,7 @@
 import argparse
 import json
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 from scripts.release import sha256, verified_assets
@@ -49,6 +50,7 @@ def scan(directory: Path) -> None:
         "schemaVersion": 1, "commit": info["commit"], "filename": exe.name,
         "sha256": before, "sbomSha256": sha256(sbom), "scanner": "ClamAV",
         "scannerVersion": version, "result": "no detections",
+        "scannedAt": datetime.now(timezone.utc).isoformat(),
         "scope": "Exact executable; a clean scan is not a guarantee of safety. SBOM covers locked Python dependencies, not every native component.",
     }
     (directory / "release-security.json").write_text(

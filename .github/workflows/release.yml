@@ -101,13 +101,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  draft:
+  security:
     if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
-      contents: write
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact: ${{ steps.names.outputs.artifact }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -119,6 +123,13 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist/windows-release
+      - name: Verify build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in dist/windows-release/*.exe dist/windows-release/sbom.cdx.json; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
+          done
       - name: Install and update malware scanner
         run: |
           sudo apt-get update
@@ -127,11 +138,43 @@ jobs:
           sudo freshclam
       - name: Scan exact formal executable
         run: python -m scripts.release_security --directory dist/windows-release
+      - name: Attest scan report
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/windows-release/release-security.json
+      - name: Security artifact name
+        id: names
+        run: echo "artifact=security-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.artifact }}
+          path: dist/windows-release/
+          if-no-files-found: error
+          retention-days: 30
+
+  draft:
+    if: github.event_name == 'push'
+    needs: security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ needs.security.outputs.artifact }}
+          path: dist/windows-release
       - name: Verify provenance before uploading
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for file in dist/windows-release/*.exe dist/windows-release/sbom.cdx.json; do
+          for file in dist/windows-release/*.exe dist/windows-release/sbom.cdx.json dist/windows-release/release-security.json; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
           done
       - name: Create or resume draft
