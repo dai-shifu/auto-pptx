@@ -128,7 +128,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for file in dist/windows-release/*.exe dist/windows-release/sbom.cdx.json; do
-            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
           done
       - name: Install and update malware scanner
         run: |
@@ -159,6 +159,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      attestations: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -175,7 +176,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for file in dist/windows-release/*.exe dist/windows-release/sbom.cdx.json dist/windows-release/release-security.json; do
-            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
           done
       - name: Create or resume draft
         env:

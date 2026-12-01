@@ -2,11 +2,12 @@
 
 import json
 import shutil
+import subprocess
 import urllib.request
 
 import pytest
 
-from scripts import release
+from scripts import release, release_security
 from scripts.publish_release import AssetRedirect, GitHub, publish
 
 
@@ -36,6 +37,7 @@ def secured_package(package):
         "schemaVersion": 1, "commit": COMMIT, "filename": package.name,
         "sha256": release.sha256(package), "sbomSha256": release.sha256(bom),
         "scanner": "ClamAV", "scannerVersion": "test", "result": "no detections",
+        "scannedAt": "2026-12-01T00:00:00+00:00",
     }))
     return package
 
@@ -185,3 +187,27 @@ def test_duplicate_drafts_fail_closed(monkeypatch):
         [{"tag_name": "v1.1.0", "draft": True}] * 2).encode())
     with pytest.raises(ValueError, match="Multiple releases"):
         client.find_release("v1.1.0")
+
+def test_scan_error_does_not_create_security_report(package, monkeypatch):
+    (package.parent / "sbom.cdx.json").write_text(json.dumps({
+        "bomFormat": "CycloneDX", "components": [{"name": "test"}]
+    }))
+    monkeypatch.setattr(release_security.subprocess, "check_output", lambda *a, **kw: "ClamAV test")
+    def detected(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0])
+    monkeypatch.setattr(release_security.subprocess, "run", detected)
+    with pytest.raises(subprocess.CalledProcessError):
+        release_security.scan(package.parent)
+    assert not (package.parent / "release-security.json").exists()
+
+
+def test_scan_records_exact_hash(package, monkeypatch):
+    (package.parent / "sbom.cdx.json").write_text(json.dumps({
+        "bomFormat": "CycloneDX", "components": [{"name": "test"}]
+    }))
+    monkeypatch.setattr(release_security.subprocess, "check_output", lambda *a, **kw: "ClamAV test")
+    monkeypatch.setattr(release_security.subprocess, "run", lambda *a, **kw: None)
+    release_security.scan(package.parent)
+    assert len(release_security.verified_evidence(package.parent, package, COMMIT)) == 2
+    data = json.loads((package.parent / "release-security.json").read_text())
+    assert data["sha256"] == release.sha256(package)

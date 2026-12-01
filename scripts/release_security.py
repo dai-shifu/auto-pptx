@@ -25,6 +25,8 @@ def verified_evidence(directory: Path, exe: Path, commit: str) -> list[Path]:
         or data.get("scanner") != "ClamAV"
         or data.get("result") != "no detections"
         or not data.get("scannerVersion")
+        or not isinstance(data.get("scannedAt"), str)
+        or not data["scannedAt"]
     ):
         raise ValueError("Release security evidence does not match the executable")
     return [sbom, report]
