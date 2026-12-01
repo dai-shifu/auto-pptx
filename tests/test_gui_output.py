@@ -7,7 +7,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from src import gui_output
+from src import gui_output, gui_window
 from src.generator import GenerationResult
 
 
@@ -42,6 +42,32 @@ def _show_result(root, output_path):
         if isinstance(widget, ttk.Button)
     }
     return dialog, buttons
+
+
+@pytest.mark.parametrize("warnings", [[], ["未找到模板：detail"]])
+def test_dialog_is_centered_before_it_maps(root, tmp_path, monkeypatch, warnings):
+    root.geometry("360x240+20+26")
+    root.update()
+    work_area = gui_window._work_area
+    observed = []
+
+    def check_withdrawn(window, anchor):
+        assert anchor is root
+        assert window.state() == "withdrawn"
+        assert not window.winfo_ismapped()
+        area = work_area(window, anchor)
+        observed.append(area)
+        return area
+
+    monkeypatch.setattr(gui_window, "_work_area", check_withdrawn)
+    result = GenerationResult(tmp_path / "报告.pptx", 3, warnings=warnings)
+    gui_output.show_generation_result(root, result)
+    root.update()
+
+    dialog = next(widget for widget in root.winfo_children() if isinstance(widget, tk.Toplevel))
+    assert root.grab_current() is dialog
+    area, = observed
+    assert dialog.geometry() == area.centered_geometry(dialog.winfo_reqwidth(), dialog.winfo_reqheight())
 
 
 def test_actions_open_the_generated_file_and_its_folder(root, tmp_path, monkeypatch):

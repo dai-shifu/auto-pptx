@@ -18,10 +18,12 @@ from .gui_layout import (
     MappingPane,
     Workspace,
     configure_preview_row_height,
+    preferred_preview_widths,
     preview_column_widths,
 )
 from .gui_output import show_generation_result
 from .gui_tooltip import TreeviewTooltip
+from .gui_window import size_main_window
 from .generator import generate
 from .pptx_engine import load_template
 
@@ -189,6 +191,7 @@ class App:
         self._rows: list[list[str]] = []
         self._checked: set[int] = set()
         self._preview_items: list[str] = []
+        self._preview_width_preferences: list[int] = []
         self._placeholders: list[str] = []
         self._auto_mapping: dict[str, str] = {}  # excel_col → placeholder
         self._explicit_mapping: dict[str, str | None] = {}
@@ -383,7 +386,7 @@ class App:
         visible_row = self.tree.identify_row(self.tree.winfo_height() // 2)
         bounds = self.tree.bbox(visible_row, "#1") if visible_row else ()
         inset = bounds[0] if bounds else 2
-        widths = preview_column_widths(width - 2 * inset, len(columns))
+        widths = preview_column_widths(width - 2 * inset, self._preview_width_preferences)
         for column, column_width in zip(columns, widths):
             self.tree.column(column, width=column_width, minwidth=0, stretch=False)
         self.tree.xview_moveto(0)
@@ -402,6 +405,7 @@ class App:
         for _, h in display_cols:
             self.tree.heading(h, text=h)
             self.tree.column(h, width=120, minwidth=0, stretch=False)
+        self._preview_width_preferences = preferred_preview_widths(self.tree, display_cols, self._rows)
         self._tree_width_key = None
 
         for excel_row, row in enumerate(self._rows, start=self._header_row + 1):
@@ -628,12 +632,10 @@ def main() -> None:
         # Set system DPI awareness in the GUI process before Tk creates a window.
         windll.user32.SetProcessDPIAware()
     root = tk.Tk()
-    # Leave room for the window frame and taskbar on smaller displays.
-    width = max(1000, min(1600, root.winfo_screenwidth() - 64))
-    height = max(600, min(950, root.winfo_screenheight() - 96))
-    root.geometry(f"{width}x{height}")
-    root.minsize(1000, 600)
+    root.withdraw()
     App(root)
+    size_main_window(root)
+    root.deiconify()
     root.mainloop()
 
 

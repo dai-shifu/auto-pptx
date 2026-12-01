@@ -18,13 +18,50 @@ def configure_preview_row_height(tree: ttk.Treeview) -> None:
     tree.configure(style="Preview.Treeview")
 
 
-def preview_column_widths(inner_width: int, count: int) -> list[int]:
-    """Divide the viewport budget without changing the fixed 40px checkbox."""
-    if count <= 0:
+def preferred_preview_widths(
+    tree: ttk.Treeview, columns: list[tuple[int, str]], rows: list[list[str]],
+) -> list[int]:
+    """Measure headings and a bounded, evenly spaced sample of cell text."""
+    if not columns:
+        return []
+    style = ttk.Style(tree)
+    style_name = tree.cget("style") or "Treeview"
+    heading_font = style.lookup(style_name + ".Heading", "font") or "TkDefaultFont"
+    cell_font = style.lookup(style_name, "font") or "TkDefaultFont"
+    limit = 64
+    sample = rows if len(rows) <= limit else [
+        rows[i * (len(rows) - 1) // (limit - 1)] for i in range(limit)
+    ]
+
+    def measure(font: str, text: str) -> int:
+        # Bound the work even for a very long cell. The tooltip keeps the full value.
+        line = text[:256].partition("\n")[0]
+        return tree.tk.call("font", "measure", font, "-displayof", tree, line) if line else 0
+
+    preferred = []
+    for index, title in columns:
+        cell_width = max((measure(cell_font, row[index]) for row in sample), default=0)
+        preferred.append(max(measure(heading_font, title), cell_width) + 16)
+    return preferred
+
+
+def preview_column_widths(inner_width: int, preferred: list[int]) -> list[int]:
+    """Reserve the checkbox and share spare width among columns that need it."""
+    if not preferred:
         return []
     budget = max(0, inner_width - 40)
-    width, remainder = divmod(min(budget, count * 200), count)
-    return [width + (index < remainder) for index in range(count)]
+    baseline, remainder = divmod(min(budget, 80 * len(preferred)), len(preferred))
+    widths = [baseline + (i < remainder) for i in range(len(preferred))]
+    remaining = budget - sum(widths)
+    needy = [i for i, need in enumerate(preferred) if need > widths[i]]
+    while remaining and needy:
+        share, remainder = divmod(remaining, len(needy))
+        for offset, i in enumerate(needy):
+            added = min(preferred[i] - widths[i], share + (offset < remainder))
+            widths[i] += added
+            remaining -= added
+        needy = [i for i in needy if preferred[i] > widths[i]]
+    return widths
 
 
 def wheel_units(event: tk.Event, window_system: str) -> int:

@@ -8,6 +8,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from .generator import GenerationResult
+from .gui_window import center_dialog
 
 
 def _launch_path(path: Path) -> subprocess.Popen[bytes] | None:
@@ -25,6 +26,7 @@ def show_generation_result(parent: tk.Tk, result: GenerationResult) -> None:
     """Keep the saved path and any generation warnings visible alongside the actions."""
     output = result.output_path.absolute()
     dialog = tk.Toplevel(parent)
+    dialog.withdraw()
     dialog.title("生成完成")
     dialog.transient(parent)
     dialog.columnconfigure(0, weight=1)
@@ -107,3 +109,5 @@ def show_generation_result(parent: tk.Tk, result: GenerationResult) -> None:
             close_button.focus_set()
 
     dialog.bind("<Map>", take_focus)
+    center_dialog(dialog, parent)
+    dialog.deiconify()
