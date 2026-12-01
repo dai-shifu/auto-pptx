@@ -31,7 +31,7 @@ Define GUI preview, selection, and bulk-selection behavior for choosing Excel ro
 
 ### Requirement: 行复选框勾选
 
-系统 SHALL 为 Treeview 的每行提供复选框，默认全不选，用户可逐行勾选/取消。
+系统 SHALL 为 Treeview 的每行提供复选框，默认全不选，用户可逐行勾选或取消。搜索变化 SHALL 保留所有勾选。勾选 SHALL 对应已成功载入的 Excel 数据；读取失败 SHALL 清空旧预览和勾选、报告失败，且 SHALL NOT 使用旧数据生成。
 
 #### Scenario: 默认全不选
 
@@ -45,24 +45,56 @@ Define GUI preview, selection, and bulk-selection behavior for choosing Excel ro
 
 #### Scenario: 全选按钮
 
-- **WHEN** 用户点击 "全选" 按钮
+- **WHEN** 搜索为空且用户点击「全选」
 - **THEN** 所有数据行被勾选
+
+#### Scenario: 有搜索时批量勾选
+
+- **WHEN** 搜索结果有匹配行且用户点击「勾选筛选结果」
+- **THEN** 匹配行加入勾选，已勾选的隐藏行仍保持勾选
 
 #### Scenario: 取消全选按钮
 
-- **WHEN** 用户点击 "取消全选" 按钮
-- **THEN** 所有数据行被取消勾选
+- **WHEN** 用户点击「取消全选」
+- **THEN** 所有数据行被取消勾选，包括当前隐藏的行
+
+#### Scenario: 已勾选后载入失败
+
+- **WHEN** 用户在有效预览中勾选数据，再打开不可读取的 Excel 或加载失败的工作表
+- **THEN** GUI 提示读取失败，不再显示旧数据或保留旧勾选
+- **AND** 生成入口不使用上一次加载的数据
 
 ### Requirement: 生成使用勾选行
 
-系统 SHALL 在生成 PPT 时仅使用用户勾选的行，行号从当前标题行之后开始按 Excel 实际行号计数。
+系统 SHALL 在生成 PPT 时仅使用全部已勾选的行，包括搜索隐藏的行，行号从当前标题行之后开始按 Excel 实际行号计数。
 
 #### Scenario: 传入勾选行号
 
-- **WHEN** 当前标题行为第 2 行，用户勾选 Treeview 中第 2 和第 4 个数据行（对应 Excel 第 4 和第 6 行）
+- **WHEN** 当前标题行为第 2 行，用户勾选第 2 和第 4 个数据行（对应 Excel 第 4 和第 6 行），后者被搜索隐藏
 - **THEN** generate() 收到 selected_rows = [4, 6]
 
 #### Scenario: 未勾选任何行
 
 - **WHEN** 用户点击生成但所有行均未勾选
-- **THEN** 系统弹窗报错 "请至少勾选一行数据"
+- **THEN** 系统弹窗报错「请至少勾选一行数据」
+
+### Requirement: 搜索工作表预览行
+
+系统 SHALL 对当前已载入工作表的所有数据列进行逐单元格字面子串搜索，忽略大小写和搜索词首尾空白。结果 SHALL 保持 Excel 原行顺序及实际行号。搜索框为空时 SHALL 显示全部数据行。界面 SHALL 显示可见行数、总行数、总勾选数，并在有隐藏勾选时显示其数量。
+
+#### Scenario: 搜索预览未展示的列
+
+- **WHEN** 用户输入 `  demo-002  `，而工作表只有一行在预览未展示的列中包含 `DEMO-002`
+- **THEN** 预览 SHALL 只显示该行，勾选时仍使用该行的实际 Excel 行号
+
+#### Scenario: 搜索无匹配或用户清除搜索
+
+- **WHEN** 当前搜索没有匹配行
+- **THEN** 预览 SHALL 显示零行且保留当前勾选
+- **AND** 清除搜索 SHALL 恢复所有数据行和各行原有的勾选状态
+
+#### Scenario: 加载了其他数据范围
+
+- **WHEN** 用户更换 Excel、切换工作表、修改了有效标题行，或 Excel 读取失败
+- **THEN** 系统 SHALL 清空搜索和勾选
+- **AND** 仅更换模板、模板列或字段映射且数据范围相同时 SHALL 保留搜索和勾选

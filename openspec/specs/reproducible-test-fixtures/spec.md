@@ -34,3 +34,31 @@ The change SHALL be considered complete only when the full pytest suite passes w
 #### Scenario: Stabilization work is complete
 - **WHEN** `uv run --group dev pytest` is run after implementation
 - **THEN** all tests SHALL pass and no test SHALL require an untracked file under `docs/`
+
+### Requirement: Fixture examples are fabricated for public distribution
+Shared fixture builders and committed binary fixtures SHALL use fabricated project identifiers and generic worksheet names rather than values copied from business attachments. The builders, dependent assertions, and committed fixture contents SHALL agree semantically after sanitization, while preserving the existing regression scenarios.
+
+#### Scenario: Synthetic project rows are generated
+- **WHEN** the shared workbook fixture builder creates the synthetic project worksheets
+- **THEN** its example identifiers SHALL be `DEMO-001` and `DEMO-002`
+- **AND** its detail worksheet SHALL be named `项目明细`
+- **AND** the ordinary Excel reading and non-first-row-header scenarios SHALL remain testable; retired project-ID lookup is not a generation requirement
+
+#### Scenario: Sanitized binary fixtures are verified
+- **WHEN** fixture contract tests compare committed XLSX and PPTX files with the shared builders
+- **THEN** semantic comparison SHALL pass using the fabricated values and generic names
+- **AND** fixture data and document metadata SHALL NOT retain the business identifiers or private personal details identified during the release audit
+
+### Requirement: Shared fixtures verify end-to-end generation results
+
+Regression tests SHALL use shared fixtures to verify generated slide count and order, retained template markers, and representative replacements in text and tables. The suite SHALL cover empty row selection and an unknown worksheet as distinct errors without producing an output file.
+
+#### Scenario: Selected data rows produce the final slides
+
+- **WHEN** the end-to-end test generates a deck from known matching rows in the shared fixtures
+- **THEN** it SHALL check that the output contains only the expected slides in ascending actual Excel row order and within-row template-name order, with their template markers and expected replacement values
+
+#### Scenario: Generation is given an empty selection or an unknown worksheet
+
+- **WHEN** a regression test attempts generation with no selected rows or an unknown worksheet
+- **THEN** it SHALL check for the corresponding error and verify that no output file was created
