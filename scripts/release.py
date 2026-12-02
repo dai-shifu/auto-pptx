@@ -76,14 +76,11 @@ def package_windows(
     return output
 
 
-def verified_assets(directory: Path, *, trial: str | None = None) -> list[Path]:
+def verified_assets(directory: Path) -> list[Path]:
     """Reject missing, altered or ambiguous release inputs before publishing."""
     checksum = directory / "SHA256SUMS.txt"
-    if trial is not None and not re.fullmatch(r"[A-Za-z0-9-]+", trial):
-        raise ValueError("Invalid trial identifier")
-    suffix = f"-trial-{re.escape(trial)}" if trial else ""
     match = re.fullmatch(
-        rf"([0-9a-f]{{64}})  (auto-pptx-v[0-9.]+{suffix}-windows-x64\.exe)\n",
+        r"([0-9a-f]{64})  (auto-pptx-v[0-9.]+-windows-x64\.exe)\n",
         checksum.read_text(encoding="utf-8"),
     )
     if match is None:

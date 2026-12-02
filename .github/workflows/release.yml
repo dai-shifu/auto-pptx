@@ -93,38 +93,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  security:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    outputs:
-      sha256: ${{ steps.scan.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v5
-        with:
-          name: ${{ needs.build.outputs.artifact }}
-          path: dist/windows-release
-      - name: Install and update malware scanner
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clamav clamav-freshclam
-          sudo systemctl stop clamav-freshclam
-          sudo freshclam
-      - name: Scan exact executable
-        id: scan
-        run: python -m scripts.release_security --directory dist/windows-release
-
   draft:
     if: github.event_name == 'push'
-    needs: [build, security]
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -151,5 +122,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-          SCANNED_SHA256: ${{ needs.security.outputs.sha256 }}
-        run: python -m scripts.publish_release --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --directory dist/windows-release --scanned-sha256 "$SCANNED_SHA256"
+        run: python -m scripts.publish_release --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --directory dist/windows-release

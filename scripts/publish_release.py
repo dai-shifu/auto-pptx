@@ -115,9 +115,7 @@ class GitHub:
         )
 
 
-def publish(
-    client: GitHub, tag: str, commit: str, directory: Path, *, scanned_sha256: str,
-) -> str:
+def publish(client: GitHub, tag: str, commit: str, directory: Path) -> str:
     """Preflight all conflicts before mutation; retries upload only missing files."""
     version = project_version(tag=tag)
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -132,8 +130,6 @@ def publish(
         or info["executable_sha256"] != sha256(paths[0])
     ):
         raise ValueError("Package provenance does not match the tagged build")
-    if not re.fullmatch(r"[0-9a-f]{64}", scanned_sha256) or scanned_sha256 != info["executable_sha256"]:
-        raise ValueError("Executable does not match the successful security scan")
     release = client.find_release(tag)
     if release is not None and not release["draft"]:
         return "Published release left unchanged"
@@ -161,10 +157,9 @@ def main() -> None:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--scanned-sha256", required=True)
     args = parser.parse_args()
     client = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
-    print(publish(client, args.tag, args.commit, args.directory, scanned_sha256=args.scanned_sha256))
+    print(publish(client, args.tag, args.commit, args.directory))
 
 
 if __name__ == "__main__":

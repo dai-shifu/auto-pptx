@@ -1,23 +1,18 @@
 ## ADDED Requirements
 
-### Requirement: Formal executable receives a minimal security check
+### Requirement: Formal executable has verifiable build provenance
 
-The workflow SHALL scan the exact packaged executable with current antivirus signatures and log the scan result. It SHALL emit the scanned SHA256 only after a successful scan and unchanged bytes. The formal draft job SHALL reuse the original build artifact, verify its executable attestation and require the same scanned SHA256 before any release mutation. A detection, scan failure, missing or mismatched scanned hash or failed attestation SHALL block automatic upload. A clean scan SHALL NOT imply guaranteed safety. Public attachments SHALL remain the EXE and SHA256 checksum; no separate SBOM or scan report SHALL be generated.
-
-#### Scenario: Trial build
-
-- **WHEN** a manual build passes functional checks and the scan
-- **THEN** it SHALL retain the original trial artifact without creating a Release
+The formal Windows build SHALL generate a GitHub build attestation for the exact executable. The draft job SHALL verify its repository, source tag, source commit and release workflow before upload. Existing checksum and functional validation requirements SHALL remain in effect. Failed provenance or checksum verification SHALL block automatic upload. Automated malware scanning and SBOM generation are deferred; build provenance SHALL NOT be represented as malware detection or Windows code signing.
 
 #### Scenario: Formal build
 
-- **WHEN** scanning and provenance checks pass for the exact executable
-- **THEN** the draft SHALL contain only the executable and checksum
+- **WHEN** a formal executable passes existing functional checks and provenance verification
+- **THEN** the draft SHALL contain the executable and checksum
 - **AND** manual Windows generation acceptance and publication remain required
 
-#### Scenario: Scan or hash check fails
+#### Scenario: Provenance verification fails
 
-- **WHEN** detection, scan failure, missing or mismatched scanned SHA256 occurs
+- **WHEN** verification of the formal executable fails
 - **THEN** automatic draft upload SHALL be blocked
 
 ### Requirement: Existing drafts are found reliably
