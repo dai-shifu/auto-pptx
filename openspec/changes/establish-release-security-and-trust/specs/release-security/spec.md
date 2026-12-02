@@ -1,25 +1,25 @@
 ## ADDED Requirements
 
-### Requirement: Formal releases carry security evidence
+### Requirement: Release artifacts receive a minimal security check
 
-The formal release workflow SHALL generate a locked dependency SBOM and hosted build attestations for the exact executable and SBOM. It SHALL verify those attestations and scan the exact executable with current antivirus signatures before draft upload. Detection, scan failure, missing evidence or mismatched hashes SHALL block draft creation or upload. A clean scan SHALL NOT be represented as a guarantee of safety.
+The workflow SHALL scan the exact executable once with current antivirus signatures and retain the result and locked dependency SBOM in CI artifacts. It SHALL produce and verify a GitHub build attestation for the formal executable. A detection, scan failure, invalid evidence or missing formal executable attestation SHALL block automatic draft upload. No detection SHALL NOT be represented as guaranteed safety.
 
-#### Scenario: Scan fails
+#### Scenario: A trial build is requested
 
-- **WHEN** the scanner detects malware or cannot complete a valid scan
-- **THEN** no formal assets are uploaded to a draft
+- **WHEN** a manual build passes functional and security checks
+- **THEN** it SHALL retain a trial artifact and evidence without creating a Release
 
-#### Scenario: Evidence matches
+#### Scenario: A formal build is ready
 
-- **WHEN** all evidence and verified attestations correspond to the exact formal executable
-- **THEN** the executable, checksum, dependency SBOM and scan report are eligible for draft upload
-- **AND** manual Windows acceptance and publication remain required
+- **WHEN** the exact executable passes scanning, evidence binding and provenance verification
+- **THEN** the draft SHALL contain only the executable and SHA256 checksum
+- **AND** manual Windows generation acceptance and publication remain required
 
 ### Requirement: Existing drafts are found reliably
 
-The release publisher SHALL list and paginate releases visible to its authorized token, match the exact tag, reject ambiguous matches and preserve existing notes and matching attachments. Published releases SHALL remain unchanged.
+The publisher SHALL paginate releases, match the exact tag, reject ambiguity and preserve existing notes, matching attachments and published releases.
 
-#### Scenario: A draft is not discoverable by tag endpoint
+#### Scenario: An existing draft is not returned by the tag endpoint
 
-- **WHEN** a unique draft appears in the release list
-- **THEN** the publisher SHALL reuse it without creating another release
+- **WHEN** a unique draft exists in the release list
+- **THEN** it SHALL be reused

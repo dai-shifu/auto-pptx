@@ -1,9 +1,8 @@
 ## Implementation
 
-- [x] Implement exact binary scan, SBOM and hosted-build attestation steps.
-- [x] Require scan evidence and match hashes before draft upload.
-- [x] Fix paginated draft lookup and add regression tests.
-- [x] Document verification and response procedure.
-- [x] Confirm baseline PR regression CI and workflow lint ([run 46665461419](https://github.com/dai-shifu/auto-pptx/actions/runs/46665461419)); final follow-up requires rerun.
-- [ ] Validate a future formal release end-to-end, including fresh ClamAV database, provenance, Windows acceptance and public mirror.
-- [ ] Investigate v1.1.0 browser warning separately; do not retroactively claim scan or attestation.
+- [x] Simplify to one executable attestation and one independent scan; retain report and SBOM internally.
+- [x] Reuse drafts by paginated exact tag; preserve the two public attachments.
+- [x] Exercise security checks on manual trial builds and prevent trial publication.
+- [ ] Confirm latest PR CI.
+- [ ] Run trial workflow with actual ClamAV/SBOM, then verify the next formal release end-to-end.
+- [ ] Investigate v1.1.0 browser warning separately.

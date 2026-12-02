@@ -33,11 +33,13 @@ def verified_evidence(directory: Path, exe: Path, commit: str) -> list[Path]:
 
 
 def scan(directory: Path) -> None:
-    exe = verified_assets(directory)[0]
     info = json.loads((directory / "release-info.json").read_text(encoding="utf-8"))
+    exe = verified_assets(directory, trial=info["trial"])[0]
     before = sha256(exe)
-    if before != info["executable_sha256"] or info["trial"] is not None:
-        raise ValueError("Scan input must be a formal release")
+    if before != info["executable_sha256"]:
+        raise ValueError("Scan input does not match package metadata")
+    # A failed retry must never leave a stale successful report.
+    (directory / "release-security.json").unlink(missing_ok=True)
     sbom = directory / "sbom.cdx.json"
     version = subprocess.check_output(["clamscan", "--version"], text=True, timeout=30).strip()
     # No remediation, no exclusions; any nonzero status (including errors) stops release.

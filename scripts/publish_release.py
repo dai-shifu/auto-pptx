@@ -134,7 +134,7 @@ def publish(client: GitHub, tag: str, commit: str, directory: Path) -> str:
     release = client.find_release(tag)
     if release is not None and not release["draft"]:
         return "Published release left unchanged"
-    paths += verified_evidence(directory, paths[0], commit)
+    verified_evidence(directory, paths[0], commit)
     assets = client.assets(release) if release else []
     missing = []
     for path in paths:

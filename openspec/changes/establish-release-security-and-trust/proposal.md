@@ -1,10 +1,10 @@
 ## Why
 
-New Windows executables may be blocked by browser reputation or security detection. Formal releases need verifiable safety evidence, not download bypasses.
+Keep the existing Windows release flow reliable while adding meaningful checks for executable integrity and safety.
 
 ## What Changes
 
-- Scan exact tagged executable before draft upload; export locked dependency SBOM; attest binary and SBOM.
-- Bind evidence to the exact bytes and commit; reuse drafts by paginated tag matching.
-- Preserve manual clean-Windows generation acceptance and final publication.
-- Provide incident response and mirror verification guidance. No paid signing, no changes to already published assets.
+- Scan the exact build once, export a dependency SBOM, and attest only the formal executable.
+- Keep scan evidence and SBOM in Actions artifacts, and publish only the EXE and checksum.
+- Fix exact-tag draft lookup; retain human acceptance and publication.
+- Exercise scanning in manual trial builds without creating a Release.

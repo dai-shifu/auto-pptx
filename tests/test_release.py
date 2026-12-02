@@ -102,7 +102,7 @@ def test_new_release_is_a_draft(secured_package):
     tag = f"v{release.project_version()}"
     publish(client, tag, COMMIT, package.parent)
     assert client.created == [(tag, COMMIT)]
-    assert set(client.uploaded) == {package.name, "SHA256SUMS.txt", "sbom.cdx.json", "release-security.json"}
+    assert set(client.uploaded) == {package.name, "SHA256SUMS.txt"}
 
 
 def test_retry_uploads_only_missing_assets(secured_package):
@@ -110,7 +110,7 @@ def test_retry_uploads_only_missing_assets(secured_package):
     client = FakeGitHub(existing={package.name: package.read_bytes()})
     publish(client, f"v{release.project_version()}", COMMIT, package.parent)
     assert not client.created
-    assert client.uploaded == ["SHA256SUMS.txt", "sbom.cdx.json", "release-security.json"]
+    assert client.uploaded == ["SHA256SUMS.txt"]
 
 
 def test_conflicting_checksum_fails_before_any_upload(secured_package):
@@ -211,3 +211,23 @@ def test_scan_records_exact_hash(package, monkeypatch):
     assert len(release_security.verified_evidence(package.parent, package, COMMIT)) == 2
     data = json.loads((package.parent / "release-security.json").read_text())
     assert data["sha256"] == release.sha256(package)
+
+def test_trial_scan_uses_same_checks_but_cannot_publish(package, monkeypatch):
+    metadata = package.parent / "release-info.json"
+    info = json.loads(metadata.read_text())
+    info["trial"] = "test-1"
+    metadata.write_text(json.dumps(info))
+    trial = package.with_name(package.name.replace("-windows-", "-trial-test-1-windows-"))
+    package.rename(trial)
+    (trial.parent / "SHA256SUMS.txt").write_text(
+        f"{release.sha256(trial)}  {trial.name}\n"
+    )
+    (trial.parent / "sbom.cdx.json").write_text(json.dumps({
+        "bomFormat": "CycloneDX", "components": [{"name": "test"}]
+    }))
+    monkeypatch.setattr(release_security.subprocess, "check_output", lambda *a, **kw: "ClamAV test")
+    monkeypatch.setattr(release_security.subprocess, "run", lambda *a, **kw: None)
+    release_security.scan(trial.parent)
+    assert (trial.parent / "release-security.json").exists()
+    with pytest.raises(ValueError):
+        publish(FakeGitHub(draft=None), f"v{release.project_version()}", COMMIT, trial.parent)
