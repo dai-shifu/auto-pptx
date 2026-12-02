@@ -7,7 +7,7 @@ import urllib.request
 import pytest
 
 from scripts import release
-from scripts.publish_release import AssetRedirect, publish
+from scripts.publish_release import AssetRedirect, GitHub, publish
 
 
 COMMIT = "a" * 40
@@ -141,3 +141,18 @@ def test_api_token_is_not_forwarded_to_asset_host():
         request, None, 302, "Found", {}, "https://release-assets.githubusercontent.com/example"
     )
     assert not redirected.has_header("Authorization")
+
+
+def test_find_draft_on_second_page(monkeypatch):
+    client = GitHub("example/project", "synthetic")
+    pages = [[{"tag_name": "other"}] * 100, [{"tag_name": "v1.1.0", "draft": True}]]
+    monkeypatch.setattr(client, "request", lambda *a: json.dumps(pages.pop(0)).encode())
+    assert client.find_release("v1.1.0")["draft"]
+
+
+def test_duplicate_drafts_fail_closed(monkeypatch):
+    client = GitHub("example/project", "synthetic")
+    monkeypatch.setattr(client, "request", lambda *a: json.dumps(
+        [{"tag_name": "v1.1.0", "draft": True}] * 2).encode())
+    with pytest.raises(ValueError, match="Multiple releases"):
+        client.find_release("v1.1.0")

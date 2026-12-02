@@ -1,0 +1,3 @@
+## Decisions
+
+Keep the original test, build and draft jobs. Windows build creates the existing versioned executable and checksum, verifies startup, and attests the formal executable once. Draft downloads the immutable build artifact, verifies provenance against the repository, release workflow, tag and source commit, and validates checksums before mutation. Manual trial builds do not create a release. The publisher paginates visible releases and rejects ambiguous tag matches. Public attachments remain EXE and SHA256SUMS.txt. Automated malware scanning is deferred, not reported as passed; maintainers should review software safety before publication. No new report schema, SBOM, scan job or paid service.

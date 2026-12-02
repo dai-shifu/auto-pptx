@@ -27,6 +27,10 @@ jobs:
       UV_PYTHON_DOWNLOADS: never
       RELEASE_TAG: ${{ github.ref_name }}
       PYTHONIOENCODING: utf-8
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       artifact: ${{ steps.names.outputs.artifact }}
     steps:
@@ -74,6 +78,11 @@ jobs:
       - name: Check standalone executable and first-run config
         run: |
           .venv/Scripts/python.exe -m scripts.check_windows dist/windows-release --runner-temp "$RUNNER_TEMP"
+      - name: Attest exact release executable
+        if: github.event_name == 'push'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/windows-release/*.exe
       - name: Artifact name
         id: names
         run: echo "artifact=windows-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -91,6 +100,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      attestations: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -102,6 +112,12 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist/windows-release
+      - name: Verify provenance before uploading
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh attestation verify "dist/windows-release/auto-pptx-${RELEASE_TAG}-windows-x64.exe" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --deny-self-hosted-runners
       - name: Create or resume draft
         env:
           GH_TOKEN: ${{ github.token }}

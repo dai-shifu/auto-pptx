@@ -61,14 +61,20 @@ class GitHub:
             return response.read()
 
     def find_release(self, tag: str) -> dict | None:
-        try:
-            return json.loads(self.request(
-                "GET", f"{self.base}/releases/tags/{urllib.parse.quote(tag, safe='')}"
+        # GitHub's get-by-tag endpoint does not reliably return drafts.
+        matches = []
+        for page in range(1, 101):
+            batch = json.loads(self.request(
+                "GET", f"{self.base}/releases?per_page=100&page={page}"
             ))
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                return None
-            raise
+            if not isinstance(batch, list):
+                raise ValueError("Invalid release list")
+            matches.extend(item for item in batch if item.get("tag_name") == tag)
+            if len(matches) > 1:
+                raise ValueError(f"Multiple releases for {tag}; resolve manually")
+            if len(batch) < 100:
+                return matches[0] if matches else None
+        raise ValueError("Release pagination limit exceeded")
 
     def create_draft(self, tag: str, commit: str) -> dict:
         return json.loads(self.request("POST", f"{self.base}/releases", data=json.dumps({
