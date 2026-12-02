@@ -78,8 +78,6 @@ jobs:
       - name: Check standalone executable and first-run config
         run: |
           .venv/Scripts/python.exe -m scripts.check_windows dist/windows-release --runner-temp "$RUNNER_TEMP"
-      - name: Export locked dependency SBOM
-        run: uv export --locked --no-dev --group build --format cyclonedx1.5 --output-file dist/windows-release/sbom.cdx.json
       - name: Attest exact release executable
         if: github.event_name == 'push'
         uses: actions/attest@v4
@@ -102,7 +100,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      artifact: ${{ steps.names.outputs.artifact }}
+      sha256: ${{ steps.scan.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -121,20 +119,12 @@ jobs:
           sudo systemctl stop clamav-freshclam
           sudo freshclam
       - name: Scan exact executable
+        id: scan
         run: python -m scripts.release_security --directory dist/windows-release
-      - name: Security artifact name
-        id: names
-        run: echo "artifact=security-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.names.outputs.artifact }}
-          path: dist/windows-release/
-          if-no-files-found: error
-          retention-days: 30
 
   draft:
     if: github.event_name == 'push'
-    needs: security
+    needs: [build, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -149,7 +139,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v5
         with:
-          name: ${{ needs.security.outputs.artifact }}
+          name: ${{ needs.build.outputs.artifact }}
           path: dist/windows-release
       - name: Verify provenance before uploading
         env:
@@ -161,4 +151,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: python -m scripts.publish_release --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --directory dist/windows-release
+          SCANNED_SHA256: ${{ needs.security.outputs.sha256 }}
+        run: python -m scripts.publish_release --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --directory dist/windows-release --scanned-sha256 "$SCANNED_SHA256"

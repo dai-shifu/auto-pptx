@@ -29,19 +29,6 @@ def package(tmp_path, monkeypatch):
     archive = release.package_windows(executable, tmp_path / "release", root=root)
     return archive
 
-@pytest.fixture
-def secured_package(package):
-    bom = package.parent / "sbom.cdx.json"
-    bom.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [{"name": "test"}]}))
-    (package.parent / "release-security.json").write_text(json.dumps({
-        "schemaVersion": 1, "commit": COMMIT, "filename": package.name,
-        "sha256": release.sha256(package), "sbomSha256": release.sha256(bom),
-        "scanner": "ClamAV", "scannerVersion": "test", "result": "no detections",
-        "scannedAt": "2026-12-01T00:00:00+00:00",
-    }))
-    return package
-
-
 @pytest.mark.parametrize("tag", ["v9.9.9", "0.1.0", "v0.1.0-rc1", "v00.1.0"])
 def test_tag_mismatch_is_rejected(tag):
     with pytest.raises(ValueError, match="Release tag"):
@@ -96,35 +83,32 @@ class FakeGitHub:
         self.uploaded.append(path.name)
 
 
-def test_new_release_is_a_draft(secured_package):
-    package = secured_package
+def test_new_release_is_a_draft(package):
     client = FakeGitHub(draft=None)
     tag = f"v{release.project_version()}"
-    publish(client, tag, COMMIT, package.parent)
+    publish(client, tag, COMMIT, package.parent, scanned_sha256=release.sha256(package))
     assert client.created == [(tag, COMMIT)]
     assert set(client.uploaded) == {package.name, "SHA256SUMS.txt"}
 
 
-def test_retry_uploads_only_missing_assets(secured_package):
-    package = secured_package
+def test_retry_uploads_only_missing_assets(package):
     client = FakeGitHub(existing={package.name: package.read_bytes()})
-    publish(client, f"v{release.project_version()}", COMMIT, package.parent)
+    publish(client, f"v{release.project_version()}", COMMIT, package.parent, scanned_sha256=release.sha256(package))
     assert not client.created
     assert client.uploaded == ["SHA256SUMS.txt"]
 
 
-def test_conflicting_checksum_fails_before_any_upload(secured_package):
-    package = secured_package
+def test_conflicting_checksum_fails_before_any_upload(package):
     client = FakeGitHub(existing={"SHA256SUMS.txt": b"conflicting"})
     with pytest.raises(ValueError, match="Conflicting"):
-        publish(client, f"v{release.project_version()}", COMMIT, package.parent)
+        publish(client, f"v{release.project_version()}", COMMIT, package.parent, scanned_sha256=release.sha256(package))
     assert not client.uploaded
     assert not client.created
 
 
 def test_published_release_remains_unchanged(package):
     client = FakeGitHub(draft=False, existing={package.name: b"old published content"})
-    publish(client, f"v{release.project_version()}", COMMIT, package.parent)
+    publish(client, f"v{release.project_version()}", COMMIT, package.parent, scanned_sha256=release.sha256(package))
     assert not client.uploaded
     assert not client.created
 
@@ -132,7 +116,7 @@ def test_published_release_remains_unchanged(package):
 def test_wrong_commit_is_rejected_before_network_access(package):
     client = FakeGitHub()
     with pytest.raises(ValueError, match="provenance"):
-        publish(client, f"v{release.project_version()}", "b" * 40, package.parent)
+        publish(client, f"v{release.project_version()}", "b" * 40, package.parent, scanned_sha256=release.sha256(package))
     assert not client.uploaded
 
 
@@ -143,7 +127,7 @@ def test_trial_provenance_cannot_be_published_as_formal_release(package):
     metadata.write_text(json.dumps(info))
     client = FakeGitHub(draft=None)
     with pytest.raises(ValueError, match="provenance"):
-        publish(client, f"v{release.project_version()}", COMMIT, package.parent)
+        publish(client, f"v{release.project_version()}", COMMIT, package.parent, scanned_sha256=release.sha256(package))
     assert not client.created
     assert not client.uploaded
 
@@ -158,19 +142,12 @@ def test_api_token_is_not_forwarded_to_asset_host():
     )
     assert not redirected.has_header("Authorization")
 
-def test_missing_security_evidence_blocks_draft(package):
+@pytest.mark.parametrize("scan_hash", ["", "0" * 64, "not-a-hash"])
+def test_invalid_scan_hash_blocks_draft(package, scan_hash):
     client = FakeGitHub(draft=None)
-    with pytest.raises(FileNotFoundError):
-        publish(client, f"v{release.project_version()}", COMMIT, package.parent)
-    assert not client.created and not client.uploaded
-
-
-def test_changed_sbom_blocks_draft(secured_package):
-    path = secured_package.parent / "sbom.cdx.json"
-    path.write_text(json.dumps({"bomFormat": "CycloneDX", "components": [{"name": "changed"}]}))
-    client = FakeGitHub(draft=None)
-    with pytest.raises(ValueError, match="security evidence"):
-        publish(client, f"v{release.project_version()}", COMMIT, secured_package.parent)
+    with pytest.raises(ValueError, match="security scan"):
+        publish(client, f"v{release.project_version()}", COMMIT, package.parent,
+                scanned_sha256=scan_hash)
     assert not client.created and not client.uploaded
 
 
@@ -188,29 +165,31 @@ def test_duplicate_drafts_fail_closed(monkeypatch):
     with pytest.raises(ValueError, match="Multiple releases"):
         client.find_release("v1.1.0")
 
-def test_scan_error_does_not_create_security_report(package, monkeypatch):
-    (package.parent / "sbom.cdx.json").write_text(json.dumps({
-        "bomFormat": "CycloneDX", "components": [{"name": "test"}]
-    }))
-    monkeypatch.setattr(release_security.subprocess, "check_output", lambda *a, **kw: "ClamAV test")
+@pytest.mark.parametrize("exit_code", [1, 2])
+def test_failed_scan_never_returns_hash(package, monkeypatch, exit_code):
     def detected(*args, **kwargs):
-        raise subprocess.CalledProcessError(1, args[0])
+        if "--version" not in args[0]:
+            raise subprocess.CalledProcessError(exit_code, args[0])
     monkeypatch.setattr(release_security.subprocess, "run", detected)
     with pytest.raises(subprocess.CalledProcessError):
         release_security.scan(package.parent)
-    assert not (package.parent / "release-security.json").exists()
 
 
-def test_scan_records_exact_hash(package, monkeypatch):
-    (package.parent / "sbom.cdx.json").write_text(json.dumps({
-        "bomFormat": "CycloneDX", "components": [{"name": "test"}]
-    }))
-    monkeypatch.setattr(release_security.subprocess, "check_output", lambda *a, **kw: "ClamAV test")
+def test_scan_returns_exact_hash_without_creating_files(package, monkeypatch):
+    before = set(package.parent.iterdir())
     monkeypatch.setattr(release_security.subprocess, "run", lambda *a, **kw: None)
-    release_security.scan(package.parent)
-    assert len(release_security.verified_evidence(package.parent, package, COMMIT)) == 2
-    data = json.loads((package.parent / "release-security.json").read_text())
-    assert data["sha256"] == release.sha256(package)
+    assert release_security.scan(package.parent) == release.sha256(package)
+    assert set(package.parent.iterdir()) == before
+
+
+def test_scan_rejects_file_changed_during_scan(package, monkeypatch):
+    def mutate(args, **kwargs):
+        if "--version" not in args:
+            package.write_bytes(b"MZ changed")
+    monkeypatch.setattr(release_security.subprocess, "run", mutate)
+    with pytest.raises(ValueError, match="changed during scan"):
+        release_security.scan(package.parent)
+
 
 def test_trial_scan_uses_same_checks_but_cannot_publish(package, monkeypatch):
     metadata = package.parent / "release-info.json"
@@ -222,12 +201,9 @@ def test_trial_scan_uses_same_checks_but_cannot_publish(package, monkeypatch):
     (trial.parent / "SHA256SUMS.txt").write_text(
         f"{release.sha256(trial)}  {trial.name}\n"
     )
-    (trial.parent / "sbom.cdx.json").write_text(json.dumps({
-        "bomFormat": "CycloneDX", "components": [{"name": "test"}]
-    }))
-    monkeypatch.setattr(release_security.subprocess, "check_output", lambda *a, **kw: "ClamAV test")
     monkeypatch.setattr(release_security.subprocess, "run", lambda *a, **kw: None)
-    release_security.scan(trial.parent)
-    assert (trial.parent / "release-security.json").exists()
+    scanned = release_security.scan(trial.parent)
+    assert scanned == release.sha256(trial)
     with pytest.raises(ValueError):
-        publish(FakeGitHub(draft=None), f"v{release.project_version()}", COMMIT, trial.parent)
+        publish(FakeGitHub(draft=None), f"v{release.project_version()}", COMMIT,
+                trial.parent, scanned_sha256=scanned)

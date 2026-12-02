@@ -1,25 +1,30 @@
 ## ADDED Requirements
 
-### Requirement: Release artifacts receive a minimal security check
+### Requirement: Formal executable receives a minimal security check
 
-The workflow SHALL scan the exact executable once with current antivirus signatures and retain the result and locked dependency SBOM in CI artifacts. It SHALL produce and verify a GitHub build attestation for the formal executable. A detection, scan failure, invalid evidence or missing formal executable attestation SHALL block automatic draft upload. No detection SHALL NOT be represented as guaranteed safety.
+The workflow SHALL scan the exact packaged executable with current antivirus signatures and log the scan result. It SHALL emit the scanned SHA256 only after a successful scan and unchanged bytes. The formal draft job SHALL reuse the original build artifact, verify its executable attestation and require the same scanned SHA256 before any release mutation. A detection, scan failure, missing or mismatched scanned hash or failed attestation SHALL block automatic upload. A clean scan SHALL NOT imply guaranteed safety. Public attachments SHALL remain the EXE and SHA256 checksum; no separate SBOM or scan report SHALL be generated.
 
-#### Scenario: A trial build is requested
+#### Scenario: Trial build
 
-- **WHEN** a manual build passes functional and security checks
-- **THEN** it SHALL retain a trial artifact and evidence without creating a Release
+- **WHEN** a manual build passes functional checks and the scan
+- **THEN** it SHALL retain the original trial artifact without creating a Release
 
-#### Scenario: A formal build is ready
+#### Scenario: Formal build
 
-- **WHEN** the exact executable passes scanning, evidence binding and provenance verification
-- **THEN** the draft SHALL contain only the executable and SHA256 checksum
+- **WHEN** scanning and provenance checks pass for the exact executable
+- **THEN** the draft SHALL contain only the executable and checksum
 - **AND** manual Windows generation acceptance and publication remain required
+
+#### Scenario: Scan or hash check fails
+
+- **WHEN** detection, scan failure, missing or mismatched scanned SHA256 occurs
+- **THEN** automatic draft upload SHALL be blocked
 
 ### Requirement: Existing drafts are found reliably
 
-The publisher SHALL paginate releases, match the exact tag, reject ambiguity and preserve existing notes, matching attachments and published releases.
+The publisher SHALL paginate releases, match the exact tag, reject ambiguity, preserve existing notes and matching attachments, and leave published releases unchanged.
 
-#### Scenario: An existing draft is not returned by the tag endpoint
+#### Scenario: Existing draft
 
 - **WHEN** a unique draft exists in the release list
-- **THEN** it SHALL be reused
+- **THEN** the publisher SHALL reuse it

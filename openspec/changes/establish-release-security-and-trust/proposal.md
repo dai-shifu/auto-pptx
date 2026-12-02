@@ -1,10 +1,11 @@
 ## Why
 
-Keep the existing Windows release flow reliable while adding meaningful checks for executable integrity and safety.
+Keep formal Windows releases safe and simple without redundant security documents or repeated artifact uploads.
 
 ## What Changes
 
-- Scan the exact build once, export a dependency SBOM, and attest only the formal executable.
-- Keep scan evidence and SBOM in Actions artifacts, and publish only the EXE and checksum.
-- Fix exact-tag draft lookup; retain human acceptance and publication.
-- Exercise scanning in manual trial builds without creating a Release.
+- Scan the exact executable once and keep the result in Actions logs.
+- Attest only the formal executable and verify its provenance and scanned hash before draft upload.
+- Reuse the same immutable build artifact, without a second artifact upload.
+- Fix exact-tag draft lookup; preserve human acceptance and publication.
+- Trial builds run the same scan without creating a Release.
