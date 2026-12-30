@@ -39,4 +39,4 @@ Issues and pull requests are welcome on GitHub. When reporting an issue, include
 
 ## License
 
-[MIT](LICENSE).
+[MITNC-1.0 (MIT + NO CLAUDE)](LICENSE).
